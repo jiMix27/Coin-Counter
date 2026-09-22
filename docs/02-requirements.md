@@ -12,6 +12,13 @@
 | FR-6 | The system SHALL display, at minimum: per-denomination counts and the grand total. |
 | FR-7 | The system SHALL reject/ignore spurious sensor noise (e.g. vibration, ambient light flicker, contact bounce) via debouncing, and SHALL NOT double-count a single coin. |
 | FR-8 | The system SHALL support a manual reset (counts back to zero) via a physical button. |
+| FR-9 | The system SHALL host an always-on WiFi Access Point with a WPA2 password, serving a web admin page reachable by any device that connects to it. |
+| FR-10 | The admin page SHALL display live per-channel counts and grand total, refreshed at least once per second. |
+| FR-11 | The admin page SHALL allow editing each channel's PHP multiplier value, and changes SHALL persist across power loss (stored in flash/NVS). |
+| FR-12 | The system SHALL control a relay that switches a 220V AC hopper motor on/off, triggerable by both a physical Start/Stop button and the admin page. |
+| FR-13 | The system SHALL support an "auto-stop" feature, toggleable on/off, that tracks combined piece counts per denomination group (₱1 = New+Old ₱1, ₱5 = New+Old ₱5, ₱10) against a configurable per-group piece-count threshold (default 100 pcs), and automatically stops the hopper motor (opens the relay) the instant any group reaches its threshold. |
+| FR-14 | Auto-stop enable/disable state and each group's threshold SHALL persist across power loss (stored in flash/NVS). |
+| FR-15 | Pressing Start after an auto-stop trip SHALL resume the motor without altering any coin counts. |
 
 ## Non-Functional Requirements
 
@@ -25,6 +32,10 @@
 | NFR-6 | **Maintainability:** Firmware structured so a channel (sensor + multiplier + label) can be added/removed/re-pinned by editing one config table, not scattered code. |
 | NFR-7 | **Determinism:** Coin-counting logic (ISR + debounce) must not be blocked by display I2C transactions (I2C writes are comparatively slow, ~10–20 ms per full-frame update). |
 | NFR-8 | **Resettability:** A brief power interruption or manual reset must bring the system back to a known-good zero state within 2 seconds (boot + display init time). |
+| NFR-9 | **Electrical safety:** The 220V AC motor circuit SHALL be fully galvanically isolated from the ESP32's 3.3V logic domain (relay module's opto-isolated control side only) and SHALL be fused. See [12-mains-electrical-safety.md](12-mains-electrical-safety.md). |
+| NFR-10 | **Wireless security:** The admin AP SHALL require a WPA2 password; it SHALL NOT be bridged to the internet or any other network (closed AP only). |
+| NFR-11 | **Settings durability:** Multiplier values and auto-stop settings SHALL survive at least 100,000 write cycles at expected edit frequency — achieved by only writing to NVS on an explicit "Save" action, never on every keystroke/poll, to respect flash wear limits. |
+| NFR-12 | **Web responsiveness:** Admin page polling SHALL NOT interfere with coin-counting timing — HTTP request handling runs in the main loop alongside `pollChannels()`, never inside an ISR, and a slow/stalled HTTP client must not block coin detection (NFR-7 applies here too). |
 
 ## Assumptions
 
@@ -40,3 +51,12 @@
   accordingly.
 - Old and new ₱10 coins are not required to be distinguished (per user requirement);
   they are physically and electrically identical to this system.
+- Auto-stop thresholds are evaluated on **combined** piece counts per denomination
+  value (New ₱1 + Old ₱1 together vs. the ₱1 threshold; New ₱5 + Old ₱5 together vs.
+  the ₱5 threshold; ₱10 vs. its own threshold) — not per individual sensor channel.
+- Auto-stop is a feed-pause safety only. It never clears or alters counts; resuming via
+  Start simply re-energizes the motor relay.
+- The hopper motor is 220V AC — confirmed by the user. All wiring guidance in
+  [12-mains-electrical-safety.md](12-mains-electrical-safety.md) assumes this; if the
+  actual motor turns out to be a different voltage/AC vs DC, the relay module rating in
+  [04-hardware-bom.md](04-hardware-bom.md) must be re-checked before wiring.

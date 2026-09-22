@@ -75,14 +75,18 @@ Starting points are in the channel table
 
 ## 6. Display Verification
 
-1. Confirm controller identity (SH1106 vs SSD1306) via the back-of-board label or by
-   trying both U8g2 constructors and observing which renders without a 2px horizontal
-   offset/garbling (see note in
-   [04-hardware-bom.md](04-hardware-bom.md#13-i2c-oled)).
+1. Confirm the panel is a 128×32 SSD1306 via the back-of-board label. If text renders
+   stretched, doubled vertically, or only fills half the height, the U8g2 constructor
+   geometry is wrong — `U8G2_SSD1306_128X32_UNIVISION_F_HW_I2C` is the one that matches
+   a 0.91" module (see [04-hardware-bom.md](04-hardware-bom.md#091-i2c-oled)).
 2. Confirm I2C address via a standard I2C-scanner sketch (`0x3C` expected).
 3. Time a full `sendBuffer()` call (wrap in `micros()` before/after) to confirm it's
-   well under the 250 ms budget in NFR-3 — typical full-frame SSD1306/SH1106 I2C
-   updates at 400 kHz are on the order of 15–25 ms, leaving comfortable margin.
+   well under the 250 ms budget in NFR-3 — a full-frame 128×32 SSD1306 update at
+   400 kHz is on the order of 8–12 ms (half the pixels of a 128×64 panel), leaving
+   comfortable margin.
+4. Confirm the top row cycles through all five channel labels (~1.8 s each) while the
+   total stays put on the bottom row. The rotation runs on its own timer, so it must
+   keep advancing even with no coins arriving.
 
 ## 7. Reset Button Test
 
@@ -94,7 +98,55 @@ Starting points are in the channel table
    task/core touches `channels[]` — confirm this remains true if you later add
    FreeRTOS tasks on core 0/1).
 
-## 8. Long-Run Soak Test
+## 8. Relay / Motor Test (⚠️ mains voltage — see [12-mains-electrical-safety.md](12-mains-electrical-safety.md) first)
+
+1. **Before connecting the motor**, verify the relay's control-side logic with the
+   motor disconnected: toggle the Start/Stop button and confirm (with a multimeter
+   across the relay's contact terminals, mains side de-energized/unplugged) that the
+   contacts close/open as expected, and confirm the relay's active-HIGH/active-LOW
+   polarity matches what firmware expects (`RELAY_ACTIVE_LOW` in
+   [07-firmware-design.md](07-firmware-design.md#relay--motor-controller)).
+2. Only once step 1 is confirmed safe, connect the motor through its fuse and snubber,
+   with mains power OFF at the source while wiring.
+3. Power on, confirm the motor is OFF by default (relay de-energized at boot, per
+   design).
+4. Press Start — confirm the motor runs. Press Stop — confirm it stops.
+5. Test the web panel's Start/Stop buttons produce the same behavior, and that the
+   physical button and web button stay in sync (start via one, confirm the other's UI
+   reflects "running").
+
+## 9. Auto-Stop Test
+
+1. Enable auto-stop via the web panel, set the ₱1 group threshold low (e.g. 5 pcs) for
+   a fast test.
+2. Start the motor (or just feed coins manually if motor/hopper isn't assembled yet).
+3. Feed a mix of New ₱1 and Old ₱1 coins — confirm the motor stops automatically the
+   moment the **combined** New+Old ₱1 count reaches 5, not when either individual
+   channel alone reaches 5.
+4. Confirm coin counts are unchanged by the trip (compare before/after).
+5. Press Start — confirm the motor resumes and, if still ≥ threshold, immediately
+   trips again (expected — see "Auto-Stop Monitor" notes in
+   [07-firmware-design.md](07-firmware-design.md#auto-stop-monitor)). Raise the
+   threshold or reset counts to demonstrate normal resume behavior.
+6. Repeat for the ₱5 group and the ₱10 group independently.
+7. Reset thresholds to their intended production values (default 100 pcs, or your
+   chosen values) before deployment.
+
+## 10. Admin Panel / WiFi Test
+
+1. Confirm the AP SSID appears in a phone's WiFi list, and that connecting requires
+   the configured WPA2 password (i.e. it does **not** show as an open network).
+2. Load the admin page, confirm displayed counts/total match the OLED at all times
+   (feed a few coins and watch both update within ~1s of each other).
+3. Edit a multiplier, confirm the **draft** takes effect immediately (both OLED total
+   and web total reflect it) without yet surviving a reboot; then hit Save, reboot the
+   ESP32, and confirm the edited value persisted.
+4. Repeat for auto-stop enable/disable and thresholds.
+5. With one phone connected and actively polling, feed coins rapidly and confirm no
+   dropped/miscounted coins — validates NFR-12 (web traffic must not interfere with
+   counting timing).
+
+## 11. Long-Run Soak Test
 
 Run the machine idle (no coins) for 30+ minutes, watching for:
 - Spurious counts from electrical noise (ambient light flicker on HW-201, motor noise

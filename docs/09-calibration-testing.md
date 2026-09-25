@@ -111,14 +111,10 @@ Starting points are in the channel table
 3. Power on, confirm the motor is OFF by default (relay de-energized at boot, per
    design).
 4. Press Start — confirm the motor runs. Press Stop — confirm it stops.
-5. Test the web panel's Start/Stop buttons produce the same behavior, and that the
-   physical button and web button stay in sync (start via one, confirm the other's UI
-   reflects "running").
-
 ## 9. Auto-Stop Test
 
-1. Enable auto-stop via the web panel, set the ₱1 group threshold low (e.g. 5 pcs) for
-   a fast test.
+1. Set `AUTO_STOP_ENABLED = true` and the first `AUTO_STOP_THRESHOLD_PCS` entry
+   to 5 in the sketch, then compile and upload for a fast test.
 2. Start the motor (or just feed coins manually if motor/hopper isn't assembled yet).
 3. Feed a mix of New ₱1 and Old ₱1 coins — confirm the motor stops automatically the
    moment the **combined** New+Old ₱1 count reaches 5, not when either individual
@@ -127,26 +123,12 @@ Starting points are in the channel table
 5. Press Start — confirm the motor resumes and, if still ≥ threshold, immediately
    trips again (expected — see "Auto-Stop Monitor" notes in
    [07-firmware-design.md](07-firmware-design.md#auto-stop-monitor)). Raise the
-   threshold or reset counts to demonstrate normal resume behavior.
+   threshold in the sketch and upload again, or reset counts to demonstrate normal resume behavior.
 6. Repeat for the ₱5 group and the ₱10 group independently.
 7. Reset thresholds to their intended production values (default 100 pcs, or your
-   chosen values) before deployment.
+   chosen values), set the intended enable flag, and upload again before deployment.
 
-## 10. Admin Panel / WiFi Test
-
-1. Confirm the AP SSID appears in a phone's WiFi list, and that connecting requires
-   the configured WPA2 password (i.e. it does **not** show as an open network).
-2. Load the admin page, confirm displayed counts/total match the OLED at all times
-   (feed a few coins and watch both update within ~1s of each other).
-3. Edit a multiplier, confirm the **draft** takes effect immediately (both OLED total
-   and web total reflect it) without yet surviving a reboot; then hit Save, reboot the
-   ESP32, and confirm the edited value persisted.
-4. Repeat for auto-stop enable/disable and thresholds.
-5. With one phone connected and actively polling, feed coins rapidly and confirm no
-   dropped/miscounted coins — validates NFR-12 (web traffic must not interfere with
-   counting timing).
-
-## 11. Long-Run Soak Test
+## 10. Long-Run Soak Test
 
 Run the machine idle (no coins) for 30+ minutes, watching for:
 - Spurious counts from electrical noise (ambient light flicker on HW-201, motor noise

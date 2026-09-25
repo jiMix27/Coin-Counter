@@ -93,9 +93,3 @@ this ASCII diagram, which exists only to show relative grouping.)*
 appropriately rated mains cable (not thin signal hookup wire) and follow the guidance
 in [12-mains-electrical-safety.md](12-mains-electrical-safety.md), independent of
 whatever color scheme is used on the low-voltage side.
-
-## WiFi Admin Panel — No Additional GPIOs Required
-
-The WiFi Access Point and web server (see [11-admin-panel.md](11-admin-panel.md)) run
-entirely on the ESP32-WROOM-32's built-in WiFi radio — there is no external WiFi
-module to wire, and no additional GPIOs are consumed by this feature.

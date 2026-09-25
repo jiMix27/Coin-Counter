@@ -5,8 +5,7 @@
 ```mermaid
 flowchart TD
     A[Power On / Reset] --> B[Serial.begin - debug]
-    B --> B2[loadSettings from NVS\nmultipliers, auto-stop config]
-    B2 --> C[Wire.begin SDA=21 SCL=22, 400kHz]
+    B --> C[Wire.begin SDA=21 SCL=22, 400kHz]
     C --> D{OLED init OK?}
     D -- Yes --> E[Draw READY / TOTAL: P0]
     D -- No --> F[Log error, continue\nretry OLED init every 2s in loop]
@@ -14,8 +13,7 @@ flowchart TD
     F --> G
     G --> H[Configure reset button GPIO34\nand Start/Stop button GPIO4]
     H --> H2[motorInit: relay GPIO16 OUTPUT, de-energized]
-    H2 --> H3[setupWiFiAP + register web routes]
-    H3 --> I[Zero all 5 counters]
+    H2 --> I[Zero all 5 counters]
     I --> J[Enter loop]
 ```
 
@@ -33,8 +31,7 @@ flowchart TD
     RBTN -- No --> SSB
     ZERO --> SSB[pollStartStopButton]
     SSB --> AUTO[autoStopCheck]
-    AUTO --> WEB[webServer.handleClient]
-    WEB --> DIRTY{dirty == true?}
+    AUTO --> DIRTY{dirty == true?}
     DIRTY -- Yes --> CALC[computeTotalPHP]
     CALC --> DRAW[updateDisplay via I2C]
     DRAW --> CLR[dirty = false]
@@ -81,7 +78,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A[loop: autoStopCheck] --> B{autoStopEnabled\nAND motorRunning?}
+    A[loop: autoStopCheck] --> B{AUTO_STOP_ENABLED\nAND motorRunning?}
     B -- No --> Z[Return, no action]
     B -- Yes --> C[Compute P1 group pcs\n= count New-P1 + count Old-P1]
     C --> D{P1 pcs >= P1 threshold?}
@@ -101,39 +98,14 @@ flowchart TD
 ```mermaid
 flowchart LR
     PB[Physical Start/Stop button] -->|debounced press| TOGGLE[Toggle motor state]
-    WEBUI[Web panel Start/Stop button] -->|POST /api/motor| TOGGLE
     AUTO[Auto-Stop Monitor] -->|threshold hit| FORCESTOP[stopMotor - one-way, no toggle]
     TOGGLE --> RELAY[Relay GPIO16]
     FORCESTOP --> RELAY
     RELAY --> MOTOR[220V Hopper Motor]
 ```
 
-Note the asymmetry: the physical button and web UI both *toggle* (start↔stop), while
+Note the asymmetry: the physical button *toggles* (start↔stop), while
 auto-stop can only ever *force stop* — it never starts the motor on its own.
-
-## Admin Panel Request Flow (e.g. saving a new multiplier)
-
-```mermaid
-sequenceDiagram
-    participant Phone
-    participant WebServer as ESP32 WebServer
-    participant Loop as Main Loop
-    participant NVS
-
-    Phone->>WebServer: GET /api/status  (every ~1s, background poll)
-    WebServer-->>Phone: JSON: counts, total, motorRunning, settings
-
-    Phone->>Phone: operator edits "New P1 multiplier" field
-    Phone->>WebServer: POST /api/settings {mult0: 2, ...}
-    Note over WebServer,Loop: handled inside webServer.handleClient()\ncalled once per loop() pass - never blocks coin ISRs
-    WebServer->>Loop: update in-memory settings + channels[]
-    WebServer-->>Phone: 200 OK (draft applied, not yet persisted)
-
-    Phone->>WebServer: POST /api/settings/save
-    WebServer->>NVS: saveSettings() - one-time flash write
-    NVS-->>WebServer: ack
-    WebServer-->>Phone: 200 OK (now survives reboot)
-```
 
 ## Reset Flow
 

@@ -72,8 +72,7 @@
 > font and rotates the five per-channel counts through the top row, one clearly
 > labelled at a time (~1.8 s each) — see
 > [07-firmware-design.md](07-firmware-design.md#display-manager). FR-6 is still met
-> (every per-denomination count is displayed), and the admin panel shows all five
-> simultaneously for anyone who needs them side by side.
+> (every per-denomination count is displayed).
 >
 > A 1.3" 128×64 module is a drop-in upgrade if you later want all five counts static
 > and on screen at once: same address, same wiring, same 3.3V — only the U8g2

@@ -11,13 +11,6 @@
     recommended here — it carries the 128×32 constructor
     `U8G2_SSD1306_128X32_UNIVISION_F_HW_I2C` and the compact fonts this small panel
     needs; see [04-hardware-bom.md](04-hardware-bom.md#091-i2c-oled)).
-  - `WiFi.h` (built-in) — Access Point mode.
-  - `WebServer.h` (built-in, synchronous) — admin panel HTTP + JSON API. A synchronous
-    server is deliberately chosen over `ESPAsyncWebServer` here: it's simpler to reason
-    about alongside the non-blocking coin-counting loop, and admin-panel traffic is low
-    frequency/low volume (a handful of clients polling once a second) — the async
-    library's added complexity isn't earning its keep for this workload.
-  - `Preferences.h` (built-in) — NVS-backed key-value storage for persisted settings.
 
 ## Channel Configuration Table
 
@@ -50,8 +43,7 @@ actual sensors/coin speed.
 
 **Only the fields the ISR touches are `volatile`.** The ISR raises `pending` and keeps
 its own `lastEdgeMicros`; it never touches `count`. The main loop is the sole reader and
-writer of `count`, and the web handlers run inside `webServer.handleClient()` on that
-same loop — so there is no cross-context access to guard. Marking `count` volatile
+writer of `count`. Marking `count` volatile
 bought nothing, blocked optimisation, and made `count++` a deprecated volatile
 read-modify-write under C++20.
 
@@ -112,7 +104,6 @@ void loop() {
   pollResetButton();
   pollStartStopButton();
   autoStopCheck();
-  webServer.handleClient();
   if (dirty) {
     updateDisplay();
     dirty = false;
@@ -135,41 +126,16 @@ Recomputed only when `dirty == true`, immediately before a display redraw — no
 maintain a running total incrementally, since 5 channels × small counts is trivial to
 sum every time and this avoids a second place where a bug could desync total vs. counts.
 
-## Persisted Settings (NVS via Preferences)
+## Sketch Settings
+
+Coin values are fixed in `channels[]`. Auto-stop uses these sketch constants:
 
 ```cpp
-Preferences prefs;
-
-struct Settings {
-  uint8_t  multiplier[5];      // indexed same as channels[]; default {1,1,5,5,10}
-  bool     autoStopEnabled;    // default false
-  uint32_t thresholdPcs[3];    // index 0=P1 group, 1=P5 group, 2=P10 group; default {100,100,100}
-} settings;
-
-void loadSettings() {
-  prefs.begin("coincounter", /*readOnly=*/false);
-  for (int i = 0; i < 5; i++)
-    settings.multiplier[i] = prefs.getUChar(("mult" + String(i)).c_str(), channels[i].valuePHP);
-  settings.autoStopEnabled = prefs.getBool("autoStop", false);
-  for (int i = 0; i < 3; i++)
-    settings.thresholdPcs[i] = prefs.getUInt(("thr" + String(i)).c_str(), 100);
-  // Apply loaded multipliers onto the live channel table.
-  for (int i = 0; i < 5; i++) channels[i].valuePHP = settings.multiplier[i];
-}
-
-void saveSettings() {
-  for (int i = 0; i < 5; i++) prefs.putUChar(("mult" + String(i)).c_str(), settings.multiplier[i]);
-  prefs.putBool("autoStop", settings.autoStopEnabled);
-  for (int i = 0; i < 3; i++) prefs.putUInt(("thr" + String(i)).c_str(), settings.thresholdPcs[i]);
-}
+const bool AUTO_STOP_ENABLED = false;
+const uint32_t AUTO_STOP_THRESHOLD_PCS[3] = {100, 100, 100}; // P1, P5, P10
 ```
 
-- `loadSettings()` runs once at boot, before `setupChannels()`, so the channel table
-  already reflects any previously saved multipliers.
-- `saveSettings()` is called **only** from the web panel's explicit "Save" endpoint —
-  never from a timer, never on every settings change in memory — per NFR-11 (flash
-  wear). Editing a value in the web UI updates an in-memory draft; only "Save" commits
-  it to NVS and to the live `channels[]`/`settings` state.
+Edit and upload again to change configuration. No runtime settings storage is used.
 
 ## Relay / Motor Controller
 
@@ -194,11 +160,8 @@ void stopMotor() {
 }
 ```
 
-- Single choke point for turning the motor on/off — the physical Start/Stop button,
-  the web panel's Start/Stop endpoint, and the Auto-Stop Monitor **all** call
-  `startMotor()`/`stopMotor()` rather than touching `RELAY_GPIO` directly, so
-  `motorRunning` stays a reliable single source of truth for the web panel's status
-  display.
+- The physical Start/Stop button and Auto-Stop Monitor use
+  `startMotor()` / `stopMotor()` to keep relay state and `motorRunning` consistent.
 - Defaults to de-energized (motor off) at boot — matches the NO-contact wiring choice
   in [06-circuit-wiring.md](06-circuit-wiring.md), so a reset or brown-out never leaves
   the motor unexpectedly running.
@@ -244,9 +207,9 @@ bool autoStopTripped = false;   // distinguishes "stopped by a threshold" from
                                 // startMotor(), so any resume clears it.
 
 void autoStopCheck() {
-  if (!settings.autoStopEnabled || !motorRunning) return;
+  if (!AUTO_STOP_ENABLED || !motorRunning) return;
   for (uint8_t g = 0; g < 3; g++) {
-    if (groupPcs(g) >= settings.thresholdPcs[g]) {
+    if (groupPcs(g) >= AUTO_STOP_THRESHOLD_PCS[g]) {
       stopMotor();
       autoStopTripped = true;
       break; // one trip is enough; no need to check remaining groups this pass
@@ -256,41 +219,12 @@ void autoStopCheck() {
 ```
 
 - Runs every `loop()` pass, right after `pollChannels()` updates counts — so a
-  threshold-crossing coin stops the motor within one loop iteration (sub-millisecond),
-  not on the next ~1s web-poll cycle.
+  threshold-crossing coin stops the motor within one loop iteration (subject to loop execution time).
 - Never modifies `count[]` — purely reads counts and calls `stopMotor()`. Resuming via
-  either button is the only way to re-energize the relay; `autoStopCheck()` will
+  the Start/Stop button is the only way to re-energize the relay; `autoStopCheck()` will
   immediately trip it again if the same group is still ≥ its threshold (expected: the
-  operator is meant to also raise the threshold or empty that lane if they want to keep
+  operator is meant to also change and re-upload the threshold or reset counts if they want to keep
   running past it).
-
-## WiFi Access Point + Admin Web Server
-
-```cpp
-#include <WiFi.h>
-#include <WebServer.h>
-
-const char* AP_SSID = "CoinCounter";
-const char* AP_PASSWORD = "changeme123"; // WPA2 requires >= 8 chars; change before deployment
-WebServer webServer(80);
-
-void setupWiFiAP() {
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-}
-```
-
-Full route table, JSON shapes, and the HTML/JS admin page are specified in
-[11-admin-panel.md](11-admin-panel.md) — this section only covers the firmware-side
-plumbing:
-
-- All route handlers registered on `webServer` run **synchronously inside
-  `webServer.handleClient()`**, which is called once per `loop()` iteration (see the
-  updated `loop()` above). A route handler must never call `delay()` or block on
-  anything, for the same NFR-7/NFR-12 reason ISRs and the display code avoid blocking.
-- Route handlers read/write the same `channels[]`, `settings`, and `motorRunning`
-  state the rest of the firmware uses — no separate "web copy" of the data, so the
-  OLED and the web page can never show different numbers.
 
 ## Pulse-Train Decoding (₱10 channel)
 
@@ -341,8 +275,7 @@ cannot both be legible at once. The split:
   watches climb from across the room, so it never leaves the screen.
 - **Top row rotates** through the five channels, one clearly labelled at a time.
 
-FR-6 is still satisfied — every per-denomination count is displayed — and the admin
-panel shows all five simultaneously for anyone who needs them side by side.
+FR-6 is satisfied by rotating through every channel.
 
 ```cpp
 uint8_t  dispChannel         = 0;
@@ -388,11 +321,11 @@ This is why the display can no longer redraw on `dirty` alone. With no coins arr
 nothing would ever set `dirty`, and the top row would freeze on whichever channel it
 happened to be showing.
 
-The badge gives an at-a-glance motor status on the OLED itself, so an operator doesn't
-need to open the web panel just to see whether the hopper is feeding or an auto-stop has
+The badge gives an at-a-glance motor status on the OLED itself, so an operator
+can see whether the hopper is feeding or an auto-stop has
 tripped. Three states rather than two, because "stopped" and "stopped *because a
 threshold was reached*" are different situations for the operator: `[RUN]` = motor
-feeding, `[AUTO]` = auto-stop tripped, `[STOP]` = stopped by a button or the web panel.
+feeding, `[AUTO]` = auto-stop tripped, `[STOP]` = stopped by the physical button.
 
 > **Line widths.** An earlier draft of this section targeted a 128×64 panel and put the
 > whole total line in `u8g2_font_10x20_tf` as `"TOTAL: P%lu %s"` — at 10 px/char that is
@@ -431,13 +364,10 @@ polling in the main loop is simpler and sufficient.
 See [08-flow-diagrams.md](08-flow-diagrams.md#boot-sequence) for the flowchart. Summary:
 
 1. `Serial.begin()` (debug only).
-2. `loadSettings()` — read persisted multipliers/auto-stop config from NVS.
-3. `Wire.begin(SDA=21, SCL=22)`, `Wire.setClock(400000)`.
-4. Attempt OLED init; on failure, log and continue (non-fatal).
-5. `setupChannels()` — configure all 5 sensor GPIOs + attach ISRs (using the
-   multipliers just loaded from NVS).
-6. Configure reset button GPIO, Start/Stop button GPIO.
-7. `motorInit()` — relay GPIO to OUTPUT, de-energized.
-8. `setupWiFiAP()` + register web routes ([11-admin-panel.md](11-admin-panel.md)).
-9. Zero all counters, force one display draw ("READY / TOTAL: P0").
-10. Enter `loop()`.
+2. `Wire.begin(SDA=21, SCL=22)`, `Wire.setClock(400000)`.
+3. Attempt OLED init; on failure, log and continue (non-fatal).
+4. `setupChannels()` - configure all 5 sensor GPIOs and attach ISRs.
+5. Configure reset button GPIO, Start/Stop button GPIO.
+6. `motorInit()` — relay GPIO to OUTPUT, de-energized.
+7. Zero all counters, force one display draw ("READY / TOTAL: P0").
+8. Enter `loop()`.

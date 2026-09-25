@@ -7,10 +7,8 @@ ESP32-based embedded coin counting machine for Philippine peso coins, with a
   HW-201 IR break-beam sensors (one dedicated lane each), and ₱10 (old+new,
   undistinguished) detected via a universal coin-slot pulse acceptor.
 - Board: ESP32-WROOM-32 DevKit.
-- Also includes: a WiFi Access Point admin panel (view live counts, edit multipliers,
-  configure auto-stop), and a relay-controlled 220V AC hopper motor with an
-  auto-stop safety that pauses feeding once a denomination group hits a configurable
-  piece-count threshold. See [docs/01-project-overview.md](docs/01-project-overview.md)
+- Includes a relay-controlled 220V AC hopper motor and optional auto-stop at a
+  configured piece-count threshold. See [docs/01-project-overview.md](docs/01-project-overview.md)
   for full scope and rationale.
 - ⚠️ This build involves 220V AC mains wiring for the hopper motor — read
   [docs/12-mains-electrical-safety.md](docs/12-mains-electrical-safety.md) before
@@ -30,7 +28,6 @@ ESP32-based embedded coin counting machine for Philippine peso coins, with a
 | [docs/08-flow-diagrams.md](docs/08-flow-diagrams.md) | Boot, detection, and display update flowcharts |
 | [docs/09-calibration-testing.md](docs/09-calibration-testing.md) | Sensor calibration and test plan |
 | [docs/10-mechanical-sorter.md](docs/10-mechanical-sorter.md) | Coin sorter/chute mechanical notes |
-| [docs/11-admin-panel.md](docs/11-admin-panel.md) | WiFi AP web admin panel: pages, API, persisted settings |
 | [docs/12-mains-electrical-safety.md](docs/12-mains-electrical-safety.md) | ⚠️ 220V hopper motor relay wiring — read before touching mains wiring |
 
 Start with the [project overview](docs/01-project-overview.md) if this is your first
@@ -43,7 +40,7 @@ time reading this repo.
 [docs/05-pin-mapping.md](docs/05-pin-mapping.md).
 
 ```bash
-arduino-cli lib install U8g2 ArduinoJson
+arduino-cli lib install U8g2
 arduino-cli compile --fqbn esp32:esp32:esp32 firmware/coin-counter
 arduino-cli upload  --fqbn esp32:esp32:esp32 -p COM3 firmware/coin-counter
 ```
@@ -54,5 +51,6 @@ After any edit to the sketch or to a doc, re-run the consistency check:
 node .claude/hooks/check-pin-consistency.mjs --all
 ```
 
-One thing to set before deployment: **`AP_PASSWORD`** — it is the only access control on
-a panel that can start a 220V motor (NFR-10).
+Auto-stop is configured in the sketch: `AUTO_STOP_ENABLED` defaults to `false`,
+and `AUTO_STOP_THRESHOLD_PCS` defaults to `{100, 100, 100}` for P1, P5, and P10.
+Edit these constants and upload again to change them. Coin values come from `channels[]`.

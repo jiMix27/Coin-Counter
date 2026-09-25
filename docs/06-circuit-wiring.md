@@ -147,8 +147,7 @@ any of this wiring.** The summary below is not a substitute for that document.
   external resistor is required here — enable it in firmware with
   `INPUT_PULLUP`).
 - Firmware treats this as a **toggle**: while stopped, a press starts the motor; while
-  running, a press stops it. This button always works, independent of auto-stop state
-  — it's the same relay command path the web panel's Start/Stop button uses.
+  running, a press stops it. This button always works, independent of auto-stop state.
 
 ## 6. Reset Button Wiring
 

@@ -30,27 +30,14 @@ outputs one electrical pulse per accepted coin.
 3. Firmware debounces the event, identifies which channel triggered, increments that
    channel's coin count, and multiplies by the channel's fixed denomination value.
 4. The running per-denomination counts and grand total (in PHP) are re-rendered on the
-   OLED display **and** on the WiFi admin web page.
+   OLED display.
 5. A **hopper motor** (220V AC, feeding coins into the sorter) is switched on/off by a
-   relay, controlled either by a physical Start/Stop button or the web panel.
+   relay, controlled by a physical Start/Stop button.
 6. If **auto-stop** is enabled, the firmware watches combined per-denomination totals
    (₱1 group = New+Old ₱1 combined, ₱5 group = New+Old ₱5 combined, ₱10 group) against
-   configurable piece-count thresholds (default 100 pcs each) and automatically opens
+   sketch-configured piece-count thresholds (default 100 pcs each) and automatically opens
    the relay (stops the motor) the moment any group hits its threshold. Pressing
    Start again simply resumes feeding — counts are never touched by auto-stop.
-
-## Admin Panel (WiFi Access Point)
-
-The ESP32 runs an **always-on WiFi Access Point** (its own network, no router needed)
-hosting a small web page. Connecting to it (WPA2-protected) lets a phone/laptop:
-
-- View the same live counts/total as the OLED (refreshes ~1×/second).
-- Edit each channel's PHP multiplier value (persisted to flash, survives reboot).
-- Enable/disable auto-stop and edit its per-value-group piece-count thresholds
-  (persisted to flash).
-- Start/Stop the hopper motor remotely (mirrors the physical button).
-
-Full spec: [11-admin-panel.md](11-admin-panel.md).
 
 ## Explicit Non-Goals (current scope)
 
@@ -58,8 +45,7 @@ Full spec: [11-admin-panel.md](11-admin-panel.md).
   the sorter for counting; it does not pay anything out.
 - No history/logging of past sessions — only the current live counts are ever tracked;
   nothing is written to a database or timestamped log.
-- No internet connectivity — the AP is a closed local network the ESP32 hosts itself;
-  it is not bridged to the internet or any external server.
+- Standalone operation using the OLED and physical buttons.
 
 ## Target Hardware Platform
 
@@ -85,5 +71,4 @@ Full spec: [11-admin-panel.md](11-admin-panel.md).
 | [08-flow-diagrams.md](08-flow-diagrams.md) | Boot, detection, and display update flowcharts |
 | [09-calibration-testing.md](09-calibration-testing.md) | Debounce tuning, sensor calibration, test plan |
 | [10-mechanical-sorter.md](10-mechanical-sorter.md) | Coin sorter lane/chute mechanical notes |
-| [11-admin-panel.md](11-admin-panel.md) | WiFi AP web admin panel: pages, API, persisted settings |
 | [12-mains-electrical-safety.md](12-mains-electrical-safety.md) | ⚠️ 220V hopper motor relay wiring — read before touching mains wiring |
